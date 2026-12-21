@@ -520,28 +520,47 @@ internal sealed class TemplateList : ListView
         TextRenderer.DrawText(e.Graphics, e.Header?.Text, font, r, Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
     }
 
-    protected override void OnDrawItem(DrawListViewItemEventArgs e)
-    {
-        using (var back = new SolidBrush(Theme.Surface)) e.Graphics.FillRectangle(back, e.Bounds);
-        if (e.Item.Selected)
-        {
-            var r = new RectangleF(e.Bounds.X + 1, e.Bounds.Y + 2, e.Bounds.Width - 3, e.Bounds.Height - 4);
-            Theme.FillRound(e.Graphics, Theme.AccentLight, r, 9);
-        }
-    }
+    // Everything is drawn per cell in OnDrawSubItem. Windows doesn't always ask for the whole row
+    // and its cells together (for example on first paint or on hover), so drawing the row
+    // background in OnDrawItem could paint over cell text that was already drawn.
+    protected override void OnDrawItem(DrawListViewItemEventArgs e) { }
 
     protected override void OnDrawSubItem(DrawListViewSubItemEventArgs e)
     {
         if (e.Item is null || e.SubItem is null) return;
-        var r = new Rectangle(e.Bounds.X + 10, e.Bounds.Y, e.Bounds.Width - 14, e.Bounds.Height);
+        var g = e.Graphics;
+
+        // Cell 0 reports the whole row as its bounds, so limit it to the first column.
+        var cell = e.Bounds;
+        if (e.ColumnIndex == 0) cell.Width = Columns[0].Width;
+
+        var state = g.Save();
+        g.SetClip(cell);
+        using (var back = new SolidBrush(Theme.Surface)) g.FillRectangle(back, cell);
+        if (e.Item.Selected)
+        {
+            // One rounded highlight for the whole row, clipped to this cell.
+            var row = e.Item.Bounds;
+            Theme.FillRound(g, Theme.AccentLight, new RectangleF(row.X + 1, row.Y + 2, row.Width - 3, row.Height - 4), 9);
+        }
+        g.Restore(state);
+
+        var r = new Rectangle(cell.X + 10, cell.Y, cell.Width - 14, cell.Height);
         Color color = Theme.Text;
         Font font = Font;
         Font? owned = null;
         if (e.ColumnIndex == 0) font = owned = Theme.UiSemibold(10f);
         if (e.ColumnIndex == 2) color = Theme.Muted;
         if (e.ColumnIndex == 1 && e.Item.Tag is Template t && Failed.Contains(t.Combo)) color = Theme.Danger;
-        TextRenderer.DrawText(e.Graphics, e.SubItem.Text, font, r, color,
+        TextRenderer.DrawText(g, e.SubItem.Text, font, r, color,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         owned?.Dispose();
+    }
+
+    // Repaint whole rows when the selection changes so the highlight never goes stale.
+    protected override void OnSelectedIndexChanged(EventArgs e)
+    {
+        base.OnSelectedIndexChanged(e);
+        Invalidate();
     }
 }
