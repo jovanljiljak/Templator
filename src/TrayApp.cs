@@ -11,7 +11,7 @@ internal sealed class TrayApp : ApplicationContext
     readonly HotkeyManager _hotkeys = new();
     readonly NotifyIcon _tray;
     readonly Icon _icon = AppIcon.Create();
-    readonly ToolStripMenuItem _pauseItem, _startupItem;
+    readonly ToolStripMenuItem _pauseItem, _startupItem, _darkItem;
     MainForm? _main;
     PickerForm? _picker;
     HashSet<HotkeyCombo> _failed = new();
@@ -20,8 +20,10 @@ internal sealed class TrayApp : ApplicationContext
     public TrayApp(bool startHidden)
     {
         var loadError = _store.Load();
+        Theme.Apply(_store.DarkTheme);
 
         _pauseItem = new ToolStripMenuItem("Pause hotkeys", null, (_, _) => { _paused = !_paused; ApplyHotkeys(); });
+        _darkItem = new ToolStripMenuItem("Dark theme", null, (_, _) => ToggleTheme());
         _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) =>
         {
             Startup.SetEnabled(!Startup.IsEnabled);
@@ -32,6 +34,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(new ToolStripMenuItem("Open Templator", null, (_, _) => ShowMain()) { Font = new Font(menu.Font, FontStyle.Bold) });
         menu.Items.Add(_pauseItem);
         menu.Items.Add(_startupItem);
+        menu.Items.Add(_darkItem);
         menu.Items.Add("Open templates folder", null, (_, _) => OpenDataFolder());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => Exit());
@@ -39,6 +42,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             _pauseItem.Checked = _paused;
             _startupItem.Checked = Startup.IsEnabled;
+            _darkItem.Checked = Theme.IsDark;
         };
 
         _tray = new NotifyIcon { Icon = _icon, Text = "Templator", ContextMenuStrip = menu, Visible = true };
@@ -102,13 +106,13 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_main == null || _main.IsDisposed)
         {
-            _main = new MainForm(_store, _icon, ApplyHotkeys);
+            _main = new MainForm(_store, _icon, ApplyHotkeys, ToggleTheme);
             _main.SetHotkeyStatus(_failed, _paused);
-            _main.FormClosing += (_, e) =>
+            _main.FormClosing += (sender, e) =>
             {
                 if (e.CloseReason != CloseReason.UserClosing) return;
                 e.Cancel = true; // closing the window keeps Templator running in the tray
-                _main.Hide();
+                ((Form)sender!).Hide();
                 if (!_toldAboutTray)
                 {
                     _toldAboutTray = true;
@@ -121,6 +125,28 @@ internal sealed class TrayApp : ApplicationContext
         _main.Show();
         if (_main.WindowState == FormWindowState.Minimized) _main.WindowState = FormWindowState.Normal;
         _main.Activate();
+    }
+
+    /// <summary>Switches light/dark, saves the choice, and reopens the window in the new colors.</summary>
+    void ToggleTheme()
+    {
+        _store.DarkTheme = !Theme.IsDark;
+        Theme.Apply(_store.DarkTheme);
+        try { _store.Save(); } catch { /* the theme still applies for this session */ }
+
+        if (_main != null && !_main.IsDisposed)
+        {
+            bool wasVisible = _main.Visible;
+            var bounds = _main.Bounds;
+            var old = _main;
+            _main = null;
+            old.Dispose();
+            if (wasVisible)
+            {
+                ShowMain();
+                _main!.Bounds = bounds;
+            }
+        }
     }
 
     void OpenDataFolder()

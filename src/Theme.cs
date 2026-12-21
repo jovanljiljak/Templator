@@ -6,18 +6,72 @@ namespace Templator;
 /// <summary>Warm, soft palette with rounded shapes, and the drawing helpers every window uses.</summary>
 internal static class Theme
 {
-    public static readonly Color Accent = Color.FromArgb(46, 139, 87);        // calm green
-    public static readonly Color AccentDark = Color.FromArgb(36, 112, 70);
-    public static readonly Color AccentLight = Color.FromArgb(230, 242, 234);
-    public static readonly Color Background = Color.FromArgb(250, 249, 245);  // warm cream
-    public static readonly Color Surface = Color.White;
-    public static readonly Color Sunken = Color.FromArgb(240, 238, 230);      // tab bar, chips
-    public static readonly Color Border = Color.FromArgb(229, 226, 217);
-    public static readonly Color FieldBorder = Color.FromArgb(207, 203, 192);
-    public static readonly Color Hover = Color.FromArgb(244, 242, 236);
-    public static readonly Color Text = Color.FromArgb(31, 30, 29);
-    public static readonly Color Muted = Color.FromArgb(115, 114, 108);
-    public static readonly Color Danger = Color.FromArgb(185, 56, 46);
+    public static bool IsDark { get; private set; }
+
+    public static Color Accent { get; private set; }
+    public static Color AccentDark { get; private set; }      // primary button hover
+    public static Color AccentLight { get; private set; }     // selected rows, menu hover
+    public static Color AccentDisabled { get; private set; }
+    public static Color Background { get; private set; }
+    public static Color Surface { get; private set; }
+    public static Color Sunken { get; private set; }          // tab bar, chips, badges
+    public static Color Border { get; private set; }
+    public static Color FieldBorder { get; private set; }
+    public static Color Hover { get; private set; }
+    public static Color Text { get; private set; }
+    public static Color Muted { get; private set; }
+    public static Color Danger { get; private set; }
+
+    static Theme() => Apply(dark: false);
+
+    /// <summary>Switches the palette. Windows opened afterwards use the new colors.</summary>
+    public static void Apply(bool dark)
+    {
+        IsDark = dark;
+        if (dark)
+        {
+            // Claude's warm dark greys with the green accent.
+            Accent = Color.FromArgb(60, 155, 102);
+            AccentDark = Color.FromArgb(74, 172, 116);
+            AccentLight = Color.FromArgb(42, 69, 53);
+            AccentDisabled = Color.FromArgb(52, 82, 64);
+            Background = Color.FromArgb(38, 38, 36);
+            Surface = Color.FromArgb(48, 48, 46);
+            Sunken = Color.FromArgb(31, 30, 29);
+            Border = Color.FromArgb(62, 62, 56);
+            FieldBorder = Color.FromArgb(88, 87, 81);
+            Hover = Color.FromArgb(58, 58, 55);
+            Text = Color.FromArgb(250, 249, 245);
+            Muted = Color.FromArgb(166, 163, 154);
+            Danger = Color.FromArgb(229, 105, 94);
+        }
+        else
+        {
+            Accent = Color.FromArgb(46, 139, 87);
+            AccentDark = Color.FromArgb(36, 112, 70);
+            AccentLight = Color.FromArgb(230, 242, 234);
+            AccentDisabled = Color.FromArgb(160, 195, 175);
+            Background = Color.FromArgb(250, 249, 245);
+            Surface = Color.White;
+            Sunken = Color.FromArgb(240, 238, 230);
+            Border = Color.FromArgb(229, 226, 217);
+            FieldBorder = Color.FromArgb(207, 203, 192);
+            Hover = Color.FromArgb(244, 242, 236);
+            Text = Color.FromArgb(31, 30, 29);
+            Muted = Color.FromArgb(115, 114, 108);
+            Danger = Color.FromArgb(185, 56, 46);
+        }
+    }
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    static extern int SetWindowTheme(IntPtr hwnd, string? appName, string? idList);
+
+    /// <summary>Gives a control dark scroll bars in dark mode (Windows 10 1809 and later).</summary>
+    public static void ApplyScrollbars(Control c)
+    {
+        void Set() { if (IsDark) SetWindowTheme(c.Handle, "DarkMode_Explorer", null); }
+        if (c.IsHandleCreated) Set(); else c.HandleCreated += (_, _) => Set();
+    }
 
     public static Font Ui(float size, FontStyle style = FontStyle.Regular) => new("Segoe UI", size, style);
     public static Font UiSemibold(float size) => new("Segoe UI Semibold", size);
@@ -152,7 +206,7 @@ internal sealed class RoundButton : Button
         switch (_kind)
         {
             case Kind.Primary:
-                fill = !Enabled ? Color.FromArgb(160, 195, 175) : _down || _hover ? Theme.AccentDark : Theme.Accent;
+                fill = !Enabled ? Theme.AccentDisabled : _down || _hover ? Theme.AccentDark : Theme.Accent;
                 text = Color.White;
                 break;
             case Kind.DangerSolid:
@@ -215,7 +269,7 @@ internal sealed class Field : Panel
         var r = new RectangleF(0.5f, 0.5f, Width - 1.5f - extra, Height - 1.5f - extra);
         if (_shadow)
             for (int i = ShadowSize; i >= 1; i--)
-                Theme.FillRound(g, Color.FromArgb(14, 0, 0, 0), new RectangleF(r.X + i, r.Y + i, r.Width, r.Height), 10);
+                Theme.FillRound(g, Color.FromArgb(Theme.IsDark ? 40 : 14, 0, 0, 0), new RectangleF(r.X + i, r.Y + i, r.Width, r.Height), 10);
         Theme.FillRound(g, Theme.Surface, r, 10);
         if (_focused) Theme.DrawRound(g, Theme.Accent, RectangleF.Inflate(r, -0.5f, -0.5f), 10, 2f);
         else Theme.DrawRound(g, Theme.FieldBorder, r, 10);

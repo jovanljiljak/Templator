@@ -87,6 +87,8 @@ public sealed class TemplateStore
 
     public string FilePath { get; }
     public List<Template> Templates { get; private set; } = new();
+    /// <summary>The user's light/dark choice, saved alongside the templates.</summary>
+    public bool DarkTheme { get; set; }
 
     public TemplateStore(string filePath) => FilePath = filePath;
 
@@ -103,6 +105,7 @@ public sealed class TemplateStore
         {
             var data = JsonSerializer.Deserialize<StoreFile>(File.ReadAllText(FilePath), Options);
             Templates = data?.Templates ?? new();
+            DarkTheme = data?.DarkTheme ?? false;
             return null;
         }
         catch (Exception ex)
@@ -117,7 +120,7 @@ public sealed class TemplateStore
     public void Save()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        var json = JsonSerializer.Serialize(new StoreFile { Templates = Templates }, Options);
+        var json = JsonSerializer.Serialize(new StoreFile { Templates = Templates, DarkTheme = DarkTheme }, Options);
         var tmp = FilePath + ".tmp";
         File.WriteAllText(tmp, json);
         File.Move(tmp, FilePath, overwrite: true);
@@ -142,6 +145,7 @@ public sealed class TemplateStore
     sealed class StoreFile
     {
         public int Version { get; set; } = 1;
+        public bool DarkTheme { get; set; }
         public List<Template> Templates { get; set; } = new();
     }
 }

@@ -51,10 +51,13 @@ internal sealed class MainForm : Form
     /// <summary>The template being edited, or null when creating a new one.</summary>
     Template? _editing;
 
-    public MainForm(TemplateStore store, Icon icon, Action templatesChanged)
+    readonly Action _toggleTheme;
+
+    public MainForm(TemplateStore store, Icon icon, Action templatesChanged, Action toggleTheme)
     {
         _store = store;
         _templatesChanged = templatesChanged;
+        _toggleTheme = toggleTheme;
         Text = "Templator";
         Icon = icon;
         FormBorderStyle = FormBorderStyle.None;
@@ -89,6 +92,8 @@ internal sealed class MainForm : Form
         Controls.Add(content);
         Controls.Add(BuildTitleBar(icon));
 
+        Theme.ApplyScrollbars(_list);
+        Theme.ApplyScrollbars(_text);
         RefreshList();
     }
 
@@ -119,16 +124,21 @@ internal sealed class MainForm : Form
 
         var close = new RoundButton("✕", RoundButton.Kind.Ghost) { Size = new Size(38, 34), Anchor = AnchorStyles.Top | AnchorStyles.Right };
         var minimize = new RoundButton("—", RoundButton.Kind.Ghost) { Size = new Size(38, 34), Anchor = AnchorStyles.Top | AnchorStyles.Right };
-        close.TabStop = minimize.TabStop = false;
+        var theme = new RoundButton(Theme.IsDark ? "☀" : "☾", RoundButton.Kind.Ghost) { Size = new Size(38, 34), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        theme.Font = new Font("Segoe UI Symbol", 12f);
+        new ToolTip().SetToolTip(theme, Theme.IsDark ? "Switch to light theme" : "Switch to dark theme");
+        theme.Click += (_, _) => BeginInvoke(_toggleTheme); // after the click finishes, since the window is rebuilt
+        close.TabStop = minimize.TabStop = theme.TabStop = false;
         close.Click += (_, _) => Close();
         minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
         bar.Resize += (_, _) =>
         {
             close.Location = new Point(bar.Width - 46, 10);
             minimize.Location = new Point(bar.Width - 88, 10);
+            theme.Location = new Point(bar.Width - 136, 10);
         };
 
-        bar.Controls.AddRange(new Control[] { logo, title, subtitle, close, minimize });
+        bar.Controls.AddRange(new Control[] { logo, title, subtitle, close, minimize, theme });
         foreach (Control c in new Control[] { bar, logo, title, subtitle })
             c.MouseDown += (_, e) =>
             {

@@ -11,7 +11,7 @@
     <AssemblyName>Templator</AssemblyName>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.9.0</Version>
+    <Version>0.10.0</Version>
     <!-- No designer files: controls are built in code, so designer serialization checks do not apply. -->
     <NoWarn>$(NoWarn);WFO1000</NoWarn>
     <Product>Templator</Product>
