@@ -43,7 +43,7 @@ internal sealed class MainForm : Form
     readonly ComboBox _key = new()
     {
         DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, DrawMode = DrawMode.OwnerDrawFixed,
-        ItemHeight = 22, MaxDropDownItems = 14, Font = Theme.Ui(10f),
+        ItemHeight = 22, MaxDropDownItems = 8, IntegralHeight = false, Font = Theme.Ui(10f),
     };
     readonly RoundButton _save = new("Create", RoundButton.Kind.Primary);
     readonly RoundButton _cancel = new("Cancel");
@@ -236,6 +236,14 @@ internal sealed class MainForm : Form
     {
         foreach (var k in KeyChoices.All) _key.Items.Add(new KeyItem(k));
         _key.DrawItem += DrawKeyItem;
+        // Size the key list to the room left below it in the window (4 to 8 rows), so it stays inside the app.
+        _key.DropDown += (_, _) =>
+        {
+            var comboBottom = _key.PointToScreen(new Point(0, _key.Height)).Y;
+            var windowBottom = PointToScreen(new Point(0, ClientSize.Height)).Y - 12;
+            int room = windowBottom - comboBottom;
+            _key.DropDownHeight = Math.Clamp(room, _key.ItemHeight * 4 + 2, _key.ItemHeight * 8 + 2);
+        };
         _save.FitToText(110);
         _cancel.FitToText(96);
         _save.Click += (_, _) => SaveEditor();
