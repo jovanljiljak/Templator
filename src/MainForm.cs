@@ -50,6 +50,8 @@ internal sealed class MainForm : Form
 
     /// <summary>The template being edited, or null when creating a new one.</summary>
     Template? _editing;
+    /// <summary>When duplicating, the template the copy was made from.</summary>
+    Template? _duplicateOf;
 
     readonly Action _toggleTheme;
 
@@ -400,10 +402,9 @@ internal sealed class MainForm : Form
         WarmMenuRenderer.Style(menu);
         var edit = new ToolStripMenuItem("Edit", null, (_, _) => { if (Selected is { } t) OpenEditor(t); }) { ShortcutKeyDisplayString = "Enter" };
         var rename = new ToolStripMenuItem("Rename", null, (_, _) => RenameSelected()) { ShortcutKeyDisplayString = "F2" };
-        var copy = new ToolStripMenuItem("Copy text", null, (_, _) => CopySelectedText()) { ShortcutKeyDisplayString = "Ctrl+C" };
         var duplicate = new ToolStripMenuItem("Duplicate", null, (_, _) => DuplicateSelected());
         var delete = new ToolStripMenuItem("Delete", null, (_, _) => DeleteTemplate()) { ShortcutKeyDisplayString = "Del", ForeColor = Theme.Danger };
-        menu.Items.AddRange(new ToolStripItem[] { edit, rename, copy, duplicate, new ToolStripSeparator(), delete });
+        menu.Items.AddRange(new ToolStripItem[] { edit, rename, duplicate, new ToolStripSeparator(), delete });
         menu.Opening += (_, e) => { if (Selected == null) e.Cancel = true; };
         return menu;
     }
@@ -432,12 +433,13 @@ internal sealed class MainForm : Form
         }
     }
 
+    /// <summary>
+    /// Opens a new template prefilled from the selected one (same hotkey), so another template
+    /// can be added to that hotkey. Nothing is saved until Create.
+    /// </summary>
     void DuplicateSelected()
     {
-        if (Selected is not { } t) return;
-        var copy = new Template { Label = t.Label + " (copy)", Text = t.Text, Modifiers = t.Modifiers, Key = t.Key };
-        _store.Templates.Insert(_store.Templates.IndexOf(t) + 1, copy);
-        Commit(copy);
+        if (Selected is { } t) OpenEditor(t, asCopy: true);
     }
 
     void DeleteTemplate()
@@ -461,16 +463,17 @@ internal sealed class MainForm : Form
 
     // ---------- create / edit tab ----------
 
-    void OpenEditor(Template? template)
+    void OpenEditor(Template? template, bool asCopy = false)
     {
-        _editing = template;
-        bool creating = template == null;
-        _tabs.SetTabs("Templates", creating ? "New template" : "Edit template");
+        _editing = asCopy ? null : template;
+        _duplicateOf = asCopy ? template : null;
+        bool creating = _editing == null;
+        _tabs.SetTabs("Templates", asCopy ? "Duplicate" : creating ? "New template" : "Edit template");
         _tabs.SelectedIndex = 1;
-        _editTitle.Text = creating ? "Create a new template" : "Edit template";
+        _editTitle.Text = asCopy ? "Duplicate template" : creating ? "Create a new template" : "Edit template";
         _save.Text = creating ? "Create" : "Save";
 
-        _name.Text = template?.Label ?? "";
+        _name.Text = template == null ? "" : asCopy ? template.Label + " (copy)" : template.Label;
         _text.Text = (template?.Text ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n");
         var mods = template?.Modifiers ?? (Mod.Ctrl | Mod.Shift);
         _ctrl.Checked = mods.HasFlag(Mod.Ctrl);
@@ -483,6 +486,7 @@ internal sealed class MainForm : Form
         _listPage.Visible = false;
         _editPage.Visible = true;
         _name.Focus();
+        if (asCopy) _name.SelectAll();
     }
 
     void CloseEditor(Template? select = null)
@@ -519,7 +523,13 @@ internal sealed class MainForm : Form
         target.Text = _text.Text;
         target.Modifiers = mods;
         target.Key = key.Key;
-        if (_editing == null) _store.Templates.Add(target);
+        if (_editing == null)
+        {
+            // A duplicate goes right after its original, so they sit together in the pick list.
+            int at = _duplicateOf == null ? -1 : _store.Templates.IndexOf(_duplicateOf);
+            if (at >= 0) _store.Templates.Insert(at + 1, target);
+            else _store.Templates.Add(target);
+        }
 
         Commit(target);
         CloseEditor(target);
