@@ -621,6 +621,12 @@ internal sealed class TemplateList : ListView
         }
         g.Restore(state);
 
+        // Divider on the cell's right edge. Drawn with the cell, because Windows repaints
+        // hovered rows on its own without a full paint of the list.
+        if (e.ColumnIndex < 2)
+            using (var divider = new Pen(Theme.Border))
+                g.DrawLine(divider, cell.Right - 1, cell.Top, cell.Right - 1, cell.Bottom);
+
         var r = new Rectangle(cell.X + 10, cell.Y, cell.Width - 14, cell.Height);
         Color color = Theme.Text;
         Font font = Font;
