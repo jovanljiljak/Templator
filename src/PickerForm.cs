@@ -81,11 +81,11 @@ internal sealed class PickerForm : Form
     {
         if (e.Index < 0) return;
         bool selected = (e.State & DrawItemState.Selected) != 0;
-        using var back = new SolidBrush(selected ? SystemColors.Highlight : SystemColors.Window);
+        using var back = new SolidBrush(selected ? Theme.Accent : SystemColors.Window);
         e.Graphics.FillRectangle(back, e.Bounds);
         var bounds = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 12, e.Bounds.Height);
         TextRenderer.DrawText(e.Graphics, _list.Items[e.Index].ToString(), _list.Font, bounds,
-            selected ? SystemColors.HighlightText : SystemColors.WindowText,
+            selected ? Color.White : SystemColors.WindowText,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 

@@ -6,13 +6,13 @@ namespace Templator;
 /// </summary>
 internal sealed class MainForm : Form
 {
-    static readonly Color Accent = Color.FromArgb(37, 99, 235);
-    static readonly Color AccentDark = Color.FromArgb(29, 78, 216);
-    static readonly Color Surface = Color.White;
-    static readonly Color Background = Color.FromArgb(243, 245, 249);
-    static readonly Color Border = Color.FromArgb(214, 220, 230);
-    static readonly Color Muted = Color.FromArgb(100, 110, 125);
-    static readonly Color Danger = Color.FromArgb(200, 40, 40);
+    static readonly Color Accent = Theme.Accent;
+    static readonly Color AccentDark = Theme.AccentDark;
+    static readonly Color Surface = Theme.Surface;
+    static readonly Color Background = Theme.Background;
+    static readonly Color Border = Theme.Border;
+    static readonly Color Muted = Theme.Muted;
+    static readonly Color Danger = Theme.Danger;
 
     readonly TemplateStore _store;
     readonly Action _templatesChanged;
@@ -39,7 +39,7 @@ internal sealed class MainForm : Form
     readonly Button _delete = new() { Text = "Delete" };
     readonly Button _up = new() { Text = "↑" };
     readonly Button _down = new() { Text = "↓" };
-    readonly CheckBox _startup = new() { Text = "Start with Windows", AutoSize = true, ForeColor = Muted };
+    readonly ThemedCheckBox _startup = new() { Text = "Start with Windows", ForeColor = Muted };
     readonly Label _status = new() { AutoSize = true, ForeColor = Muted, Padding = new Padding(0, 4, 0, 0) };
 
     // Create / edit tab
@@ -50,11 +50,15 @@ internal sealed class MainForm : Form
         Dock = DockStyle.Fill, Multiline = true, AcceptsReturn = true, AcceptsTab = true,
         ScrollBars = ScrollBars.Vertical, MaxLength = 0, BorderStyle = BorderStyle.FixedSingle,
     };
-    readonly CheckBox _ctrl = new() { Text = "Ctrl", AutoSize = true };
-    readonly CheckBox _alt = new() { Text = "Alt", AutoSize = true };
-    readonly CheckBox _shift = new() { Text = "Shift", AutoSize = true };
-    readonly CheckBox _win = new() { Text = "Win", AutoSize = true };
-    readonly ComboBox _key = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110, FlatStyle = FlatStyle.Flat };
+    readonly ThemedCheckBox _ctrl = new() { Text = "Ctrl" };
+    readonly ThemedCheckBox _alt = new() { Text = "Alt" };
+    readonly ThemedCheckBox _shift = new() { Text = "Shift" };
+    readonly ThemedCheckBox _win = new() { Text = "Win" };
+    readonly ComboBox _key = new()
+    {
+        DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, DrawMode = DrawMode.OwnerDrawFixed,
+        ItemHeight = 22, MaxDropDownItems = 14,
+    };
     readonly Button _save = new() { Text = "Create" };
     readonly Button _cancel = new() { Text = "Cancel" };
 
@@ -166,8 +170,13 @@ internal sealed class MainForm : Form
         _save.Click += (_, _) => SaveEditor();
         _cancel.Click += (_, _) => CloseEditor();
 
-        var hotkeyRow = Flow(_ctrl, _alt, _shift, _win,
-            new Label { Text = "+", AutoSize = true, Padding = new Padding(2, 5, 0, 0) }, _key);
+        _key.DrawItem += DrawKeyItem;
+        var keyBox = new ShadowBox(_key, 130);
+        var plus = new Label { Text = "+", AutoSize = true, Font = new Font("Segoe UI Semibold", 11f) };
+        var hotkeyRow = Flow(_ctrl, _alt, _shift, _win, plus, keyBox);
+        foreach (var cb in new[] { _ctrl, _alt, _shift, _win }) cb.Margin = new Padding(0, 7, 14, 0);
+        plus.Margin = new Padding(0, 5, 8, 0);
+        keyBox.Margin = new Padding(0);
         var hint = new Label
         {
             Text = "Templates that share a hotkey show up in a small pick list when you press it.",
@@ -195,6 +204,17 @@ internal sealed class MainForm : Form
         var border = new Panel { Dock = DockStyle.Fill, BackColor = Border, Padding = new Padding(1) };
         border.Controls.Add(form);
         _editTab.Controls.Add(border);
+    }
+
+    void DrawKeyItem(object? sender, DrawItemEventArgs e)
+    {
+        bool selected = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+        using var back = new SolidBrush(selected ? Accent : Surface);
+        e.Graphics.FillRectangle(back, e.Bounds);
+        if (e.Index < 0) return;
+        var r = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 6, e.Bounds.Height);
+        TextRenderer.DrawText(e.Graphics, _key.Items[e.Index]!.ToString(), _key.Font, r,
+            selected ? Color.White : Color.Black, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
     }
 
     static Label Caption(string text) => new()
@@ -241,7 +261,7 @@ internal sealed class MainForm : Form
     {
         b.FlatStyle = FlatStyle.Flat;
         b.FlatAppearance.BorderColor = Border;
-        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(235, 240, 250);
+        b.FlatAppearance.MouseOverBackColor = Theme.AccentLight;
         b.BackColor = Surface;
         b.AutoSize = true;
         b.Padding = new Padding(10, 5, 10, 5);
@@ -254,7 +274,7 @@ internal sealed class MainForm : Form
         var page = _tabs.TabPages[e.Index];
         bool selected = e.Index == _tabs.SelectedIndex;
         var r = _tabs.GetTabRect(e.Index);
-        using var back = new SolidBrush(selected ? Background : Color.FromArgb(228, 232, 240));
+        using var back = new SolidBrush(selected ? Background : Color.FromArgb(228, 232, 236));
         e.Graphics.FillRectangle(back, r);
         if (selected)
         {

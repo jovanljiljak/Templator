@@ -177,7 +177,7 @@ internal static class AppIcon
             path.AddArc(31 - r * 2, 31 - r * 2, r * 2, r * 2, 0, 90);
             path.AddArc(1, 31 - r * 2, r * 2, r * 2, 90, 90);
             path.CloseFigure();
-            using var fill = new SolidBrush(Color.FromArgb(37, 99, 235));
+            using var fill = new SolidBrush(Theme.Accent);
             g.FillPath(fill, path);
             using var font = new Font("Segoe UI", 18, FontStyle.Bold, GraphicsUnit.Pixel);
             TextRenderer.DrawText(g, "T", font, new Rectangle(0, 0, 32, 32), Color.White,
