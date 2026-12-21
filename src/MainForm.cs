@@ -287,8 +287,10 @@ internal sealed class MainForm : Form
 
     // ---------- templates tab ----------
 
+    /// <summary>The selected row's template. Each row carries its template, so this stays
+    /// correct even while the list is being rebuilt after a delete.</summary>
     Template? Selected =>
-        _list.SelectedIndices.Count == 1 ? _store.Templates[_list.SelectedIndices[0]] : null;
+        _list.SelectedItems.Count == 1 && _list.SelectedItems[0].Tag is Template t && _store.Templates.Contains(t) ? t : null;
 
     void RefreshList(Template? select = null)
     {
@@ -298,7 +300,7 @@ internal sealed class MainForm : Form
         foreach (var t in _store.Templates)
         {
             var preview = t.Text.Replace("\r\n", " ⏎ ").Replace("\n", " ⏎ ");
-            var item = new ListViewItem(new[] { t.DisplayName, t.Combo.ToString(), preview }) { UseItemStyleForSubItems = false };
+            var item = new ListViewItem(new[] { t.DisplayName, t.Combo.ToString(), preview }) { UseItemStyleForSubItems = false, Tag = t };
             item.SubItems[0].Font = new Font(_list.Font, FontStyle.Bold);
             item.SubItems[1].ForeColor = Accent;
             item.SubItems[2].ForeColor = Muted;
