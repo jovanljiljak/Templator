@@ -112,7 +112,7 @@ internal class Card : Panel
 /// <summary>A rounded button. Primary is filled green, Secondary is outlined, Ghost has no outline.</summary>
 internal sealed class RoundButton : Button
 {
-    public enum Kind { Primary, Secondary, Danger, Ghost }
+    public enum Kind { Primary, Secondary, Danger, DangerSolid, Ghost }
 
     readonly Kind _kind;
     bool _hover, _down;
@@ -124,7 +124,7 @@ internal sealed class RoundButton : Button
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                  ControlStyles.SupportsTransparentBackColor, true);
         Cursor = Cursors.Hand;
-        Font = kind == Kind.Primary ? Theme.UiSemibold(10f) : Theme.Ui(10f);
+        Font = kind is Kind.Primary or Kind.DangerSolid ? Theme.UiSemibold(10f) : Theme.Ui(10f);
         Text = text;
         FitToText();
     }
@@ -153,6 +153,10 @@ internal sealed class RoundButton : Button
         {
             case Kind.Primary:
                 fill = !Enabled ? Color.FromArgb(160, 195, 175) : _down || _hover ? Theme.AccentDark : Theme.Accent;
+                text = Color.White;
+                break;
+            case Kind.DangerSolid:
+                fill = _down || _hover ? Color.FromArgb(150, 42, 34) : Theme.Danger;
                 text = Color.White;
                 break;
             case Kind.Ghost:
@@ -353,16 +357,55 @@ internal sealed class WarmMenuRenderer : ToolStripProfessionalRenderer
 {
     public WarmMenuRenderer() : base(new Colors()) => RoundedEdges = true;
 
+    /// <summary>Applies the theme to a menu: font, roomy rows and rounded corners.</summary>
+    public static void Style(ContextMenuStrip menu)
+    {
+        menu.Renderer = new WarmMenuRenderer();
+        menu.Font = Theme.Ui(10f);
+        menu.ShowImageMargin = false;
+        menu.Padding = new Padding(4, 6, 4, 6);
+        menu.DropShadowEnabled = false; // the square system shadow would show behind the round corners
+        void Round()
+        {
+            foreach (ToolStripItem item in menu.Items)
+                if (item is ToolStripMenuItem) item.Padding = new Padding(6, 5, 18, 5);
+            using var path = Theme.Round(new RectangleF(0, 0, menu.Width + 1, menu.Height + 1), 10);
+            menu.Region = new Region(path);
+        }
+        menu.Opened += (_, _) => Round();
+        menu.SizeChanged += (_, _) => Round();
+    }
+
+    protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+    {
+        var s = e.ToolStrip;
+        Theme.DrawRound(e.Graphics, Theme.FieldBorder, new RectangleF(0.5f, 0.5f, s.Width - 1.5f, s.Height - 1.5f), 10);
+    }
+
+    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+    {
+        e.Graphics.Clear(Theme.Surface);
+    }
+
+    protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+    {
+        using var pen = new Pen(Theme.Border);
+        int y = e.Item.Height / 2;
+        e.Graphics.DrawLine(pen, 10, y, e.Item.Width - 10, y);
+    }
+
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
     {
         if (!e.Item.Selected || !e.Item.Enabled) return;
-        var r = new RectangleF(4, 1, e.Item.Width - 8, e.Item.Height - 2);
-        Theme.FillRound(e.Graphics, Theme.AccentLight, r, 6);
+        var r = new RectangleF(2, 1, e.Item.Width - 4, e.Item.Height - 2);
+        Theme.FillRound(e.Graphics, Theme.AccentLight, r, 7);
     }
 
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
-        if (e.Item.ForeColor != Theme.Danger) e.TextColor = e.Item.Enabled ? Theme.Text : Theme.Muted;
+        bool shortcut = e.Item is ToolStripMenuItem mi && e.Text == mi.ShortcutKeyDisplayString;
+        if (shortcut) e.TextColor = Theme.Muted;
+        else if (e.Item.ForeColor != Theme.Danger) e.TextColor = e.Item.Enabled ? Theme.Text : Theme.Muted;
         base.OnRenderItemText(e);
     }
 

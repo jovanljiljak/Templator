@@ -27,7 +27,8 @@ internal sealed class TrayApp : ApplicationContext
             Startup.SetEnabled(!Startup.IsEnabled);
             _main?.SyncStartupCheckbox();
         });
-        var menu = new ContextMenuStrip { Renderer = new WarmMenuRenderer() };
+        var menu = new ContextMenuStrip();
+        WarmMenuRenderer.Style(menu);
         menu.Items.Add(new ToolStripMenuItem("Open Templator", null, (_, _) => ShowMain()) { Font = new Font(menu.Font, FontStyle.Bold) });
         menu.Items.Add(_pauseItem);
         menu.Items.Add(_startupItem);
@@ -48,7 +49,7 @@ internal sealed class TrayApp : ApplicationContext
         ApplyHotkeys();
 
         if (loadError != null)
-            MessageBox.Show(loadError, "Templator", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ThemedDialog.Notice(null, "Templates file problem", loadError);
         if (!startHidden) ShowMain();
     }
 
@@ -82,8 +83,13 @@ internal sealed class TrayApp : ApplicationContext
         var anchor = Native.GetCaretScreenPosition(target) ?? Cursor.Position;
         var picker = new PickerForm(matches, combo, anchor);
         _picker = picker;
+        bool handled = false;
         picker.FormClosed += (_, _) =>
         {
+            // Closing can raise this more than once (e.g. the pop-up also loses focus as it closes),
+            // so paste only the first time.
+            if (handled) return;
+            handled = true;
             if (_picker == picker) _picker = null;
             if (picker.Chosen is { } chosen) _ = Paster.PasteAsync(target, chosen.Text);
         };

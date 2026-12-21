@@ -47,8 +47,8 @@ internal sealed class PickerForm : Form
         int y = anchor.Y + height > area.Bottom ? Math.Max(area.Top, anchor.Y - height - 24) : anchor.Y;
         Location = new Point(x, y);
 
-        Deactivate += (_, _) => Close();
-        _timeout.Tick += (_, _) => Close();
+        Deactivate += (_, _) => CloseOnce();
+        _timeout.Tick += (_, _) => CloseOnce();
         _timeout.Start();
     }
 
@@ -154,7 +154,7 @@ internal sealed class PickerForm : Form
     {
         switch (keyData)
         {
-            case Keys.Escape: Close(); return true;
+            case Keys.Escape: CloseOnce(); return true;
             case Keys.Enter: Pick(_selected); return true;
             case Keys.Up: Select(_selected - 1); return true;
             case Keys.Down: Select(_selected + 1); return true;
@@ -168,12 +168,24 @@ internal sealed class PickerForm : Form
     void Pick(int index)
     {
         if (index < 0 || index >= _templates.Count) return;
+        if (_closing) return;
         Chosen = _templates[index];
+        CloseOnce();
+    }
+
+    bool _closing;
+
+    void CloseOnce()
+    {
+        if (_closing) return;
+        _closing = true;
+        _timeout.Stop();
         Close();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        _closing = true;
         _timeout.Dispose();
         _title.Dispose();
         _body.Dispose();

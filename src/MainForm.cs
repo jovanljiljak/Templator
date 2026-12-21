@@ -190,7 +190,6 @@ internal sealed class MainForm : Form
             if (e.KeyCode == Keys.F2) RenameSelected();
             if (e.KeyCode == Keys.C && e.Control) CopySelectedText();
         };
-        _list.AfterLabelEdit += OnRenamed;
         _list.ContextMenuStrip = BuildRowMenu();
         _list.MouseDown += (_, e) =>
         {
@@ -379,7 +378,8 @@ internal sealed class MainForm : Form
 
     ContextMenuStrip BuildRowMenu()
     {
-        var menu = new ContextMenuStrip { Renderer = new WarmMenuRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
+        var menu = new ContextMenuStrip();
+        WarmMenuRenderer.Style(menu);
         var edit = new ToolStripMenuItem("Edit", null, (_, _) => { if (Selected is { } t) OpenEditor(t); }) { ShortcutKeyDisplayString = "Enter" };
         var rename = new ToolStripMenuItem("Rename", null, (_, _) => RenameSelected()) { ShortcutKeyDisplayString = "F2" };
         var copy = new ToolStripMenuItem("Copy text", null, (_, _) => CopySelectedText()) { ShortcutKeyDisplayString = "Ctrl+C" };
@@ -392,22 +392,11 @@ internal sealed class MainForm : Form
 
     void RenameSelected()
     {
-        if (_list.SelectedItems.Count != 1) return;
-        _list.SelectedItems[0].BeginEdit();
-    }
-
-    void OnRenamed(object? sender, LabelEditEventArgs e)
-    {
-        // Let the list finish its own edit first; then save and rebuild it.
-        e.CancelEdit = true;
-        if (e.Label is null || _list.Items[e.Item].Tag is not Template t) return;
-        var name = e.Label.Trim();
-        if (name.Length == 0 || name == t.Label) return;
-        BeginInvoke(() =>
-        {
-            t.Label = name;
-            Commit(t);
-        });
+        if (Selected is not { } t) return;
+        var name = ThemedDialog.Prompt(this, "Rename template", "The name shown in the list and in the pick list.", t.Label)?.Trim();
+        if (string.IsNullOrEmpty(name) || name == t.Label) return;
+        t.Label = name;
+        Commit(t);
     }
 
     void CopySelectedText()
@@ -436,9 +425,9 @@ internal sealed class MainForm : Form
     void DeleteTemplate()
     {
         if (Selected is not { } t) return;
-        var answer = MessageBox.Show(this, $"Delete \"{t.DisplayName}\" ({t.Combo})?", "Templator",
-            MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-        if (answer != DialogResult.Yes) return;
+        if (!ThemedDialog.Confirm(this, "Delete template?",
+                $"\"{t.DisplayName}\" ({t.Combo}) will be removed. This can't be undone.", "Delete", danger: true))
+            return;
         _store.Templates.Remove(t);
         Commit(null);
     }
@@ -520,7 +509,7 @@ internal sealed class MainForm : Form
 
     void Warn(string message, Control focus)
     {
-        MessageBox.Show(this, message, "Templator", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        ThemedDialog.Notice(this, "Almost there", message);
         focus.Focus();
     }
 
@@ -532,8 +521,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Could not save templates:\n" + ex.Message, "Templator",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            ThemedDialog.Notice(this, "Could not save templates", ex.Message);
         }
         _templatesChanged(); // re-registers hotkeys and calls SetHotkeyStatus
         RefreshList(select);
@@ -561,7 +549,6 @@ internal sealed class TemplateList : ListView
         ShowItemToolTips = true;
         HeaderStyle = ColumnHeaderStyle.Nonclickable;
         OwnerDraw = true;
-        LabelEdit = true;
         DoubleBuffered = true;
         BackColor = Theme.Surface;
         ForeColor = Theme.Text;
