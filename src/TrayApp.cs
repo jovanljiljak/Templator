@@ -160,29 +160,26 @@ internal static class Startup
     }
 }
 
-/// <summary>Draws the tray and window icon at run time.</summary>
+/// <summary>Draws the tray and window icon at run time: a green rounded square with a white T.</summary>
 internal static class AppIcon
 {
+    public static Bitmap CreateBitmap(int size)
+    {
+        var bmp = new Bitmap(size, size);
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        Theme.FillRound(g, Theme.Accent, new RectangleF(0.5f, 0.5f, size - 1.5f, size - 1.5f), size * 0.26f);
+        using var font = new Font("Georgia", size * 0.6f, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var white = new SolidBrush(Color.White);
+        using var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString("T", font, white, new RectangleF(0, size * 0.03f, size, size), center);
+        return bmp;
+    }
+
     public static Icon Create()
     {
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            using var path = new GraphicsPath();
-            const int r = 8;
-            path.AddArc(1, 1, r * 2, r * 2, 180, 90);
-            path.AddArc(31 - r * 2, 1, r * 2, r * 2, 270, 90);
-            path.AddArc(31 - r * 2, 31 - r * 2, r * 2, r * 2, 0, 90);
-            path.AddArc(1, 31 - r * 2, r * 2, r * 2, 90, 90);
-            path.CloseFigure();
-            using var fill = new SolidBrush(Theme.Accent);
-            g.FillPath(fill, path);
-            using var font = new Font("Segoe UI", 18, FontStyle.Bold, GraphicsUnit.Pixel);
-            TextRenderer.DrawText(g, "T", font, new Rectangle(0, 0, 32, 32), Color.White,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        }
+        using var bmp = CreateBitmap(32);
         return Icon.FromHandle(bmp.GetHicon());
     }
 }
