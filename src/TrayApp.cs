@@ -138,6 +138,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             bool wasVisible = _main.Visible;
             var bounds = _main.Bounds;
+            var editor = _main.SaveEditorState(); // keep an open New/Edit tab and what was typed
             var old = _main;
             _main = null;
             old.Dispose();
@@ -145,6 +146,7 @@ internal sealed class TrayApp : ApplicationContext
             {
                 ShowMain();
                 _main!.Bounds = bounds;
+                if (editor != null) _main.RestoreEditorState(editor);
             }
         }
     }

@@ -34,17 +34,13 @@ internal sealed class MainForm : Form
     readonly TextBox _text = new()
     {
         Multiline = true, AcceptsReturn = true, AcceptsTab = true, BorderStyle = BorderStyle.None,
-        ScrollBars = ScrollBars.Vertical, MaxLength = 0, Font = Theme.Ui(10.5f),
+        MaxLength = 0, Font = Theme.Ui(10.5f),
     };
     readonly ThemedCheckBox _ctrl = new() { Text = "Ctrl" };
     readonly ThemedCheckBox _alt = new() { Text = "Alt" };
     readonly ThemedCheckBox _shift = new() { Text = "Shift" };
     readonly ThemedCheckBox _win = new() { Text = "Win" };
-    readonly ComboBox _key = new()
-    {
-        DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, DrawMode = DrawMode.OwnerDrawFixed,
-        ItemHeight = 22, MaxDropDownItems = 7, IntegralHeight = false, Font = Theme.Ui(10f),
-    };
+    readonly KeyPicker _key = new();
     readonly RoundButton _save = new("Create", RoundButton.Kind.Primary);
     readonly RoundButton _cancel = new("Cancel");
 
@@ -95,8 +91,7 @@ internal sealed class MainForm : Form
         Controls.Add(BuildTitleBar(icon));
 
         Theme.ApplyScrollbars(_list);
-        Theme.ApplyScrollbars(_text);
-        RefreshList();
+                RefreshList();
     }
 
     protected override CreateParams CreateParams
@@ -246,27 +241,16 @@ internal sealed class MainForm : Form
 
     void BuildEditPage()
     {
-        foreach (var k in KeyChoices.All) _key.Items.Add(new KeyItem(k));
-        _key.DrawItem += DrawKeyItem;
-        // Size the key list to the room left below it in the window (at most 7 rows, half the old size), so it stays inside the app.
-        _key.DropDown += (_, _) =>
-        {
-            var comboBottom = _key.PointToScreen(new Point(0, _key.Height)).Y;
-            var windowBottom = PointToScreen(new Point(0, ClientSize.Height)).Y - 12;
-            int room = windowBottom - comboBottom;
-            _key.DropDownHeight = Math.Clamp(room, _key.ItemHeight * 4 + 2, _key.ItemHeight * 7 + 2);
-        };
         _save.FitToText(110);
         _cancel.FitToText(96);
         _save.Click += (_, _) => SaveEditor();
         _cancel.Click += (_, _) => CloseEditor();
 
-        var keyField = new Field(_key, shadow: true) { Width = 140 };
         var plus = new Label { Text = "+", AutoSize = true, Font = Theme.UiSemibold(11f), ForeColor = Theme.Muted };
-        var hotkeyRow = Flow(_ctrl, _alt, _shift, _win, plus, keyField);
+        var hotkeyRow = Flow(_ctrl, _alt, _shift, _win, plus, _key);
         foreach (var cb in new[] { _ctrl, _alt, _shift, _win }) cb.Margin = new Padding(0, 9, 18, 0);
         plus.Margin = new Padding(0, 7, 10, 0);
-        keyField.Margin = new Padding(0);
+        _key.Margin = new Padding(0);
 
         var hint = new Label
         {
@@ -278,6 +262,7 @@ internal sealed class MainForm : Form
 
         var nameField = new Field(_name) { Dock = DockStyle.Fill };
         var textField = new Field(_text) { Dock = DockStyle.Fill };
+        textField.Controls.Add(new ThinScrollBar(_text)); // themed scroll thumb instead of the Windows scroll bar
 
         var form = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Theme.Surface };
         void Row(Control c, bool fill = false)
@@ -298,24 +283,6 @@ internal sealed class MainForm : Form
         var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(26, 20, 26, 22) };
         card.Controls.Add(form);
         _editPage.Controls.Add(card);
-    }
-
-    void DrawKeyItem(object? sender, DrawItemEventArgs e)
-    {
-        bool inList = (e.State & DrawItemState.ComboBoxEdit) == 0;
-        bool selected = inList && (e.State & DrawItemState.Selected) != 0;
-        using var back = new SolidBrush(selected ? Theme.AccentLight : Theme.Surface);
-        e.Graphics.FillRectangle(back, e.Bounds);
-        if (e.Index < 0)
-        {
-            if (!inList)
-                TextRenderer.DrawText(e.Graphics, "Choose key", _key.Font, e.Bounds, Theme.Muted,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
-            return;
-        }
-        var r = new Rectangle(e.Bounds.X + (inList ? 8 : 0), e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height);
-        TextRenderer.DrawText(e.Graphics, _key.Items[e.Index]!.ToString(), _key.Font, r,
-            Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
     }
 
     static Label Caption(string text) => new()
@@ -480,13 +447,44 @@ internal sealed class MainForm : Form
         _alt.Checked = mods.HasFlag(Mod.Alt);
         _shift.Checked = mods.HasFlag(Mod.Shift);
         _win.Checked = mods.HasFlag(Mod.Win);
-        _key.SelectedIndex = template == null ? -1 : KeyChoices.All.ToList().IndexOf(template.Key);
+        _key.SelectedKey = template?.Key;
 
         _create.Visible = false;
         _listPage.Visible = false;
         _editPage.Visible = true;
         _name.Focus();
         if (asCopy) _name.SelectAll();
+    }
+
+    /// <summary>What is open in the editor, so a theme switch can bring it back unchanged.</summary>
+    public sealed record EditorSnapshot(Template? Editing, Template? DuplicateOf, string Name, string Text, Mod Mods, Keys? Key);
+
+    public EditorSnapshot? SaveEditorState() =>
+        _editPage.Visible ? new(_editing, _duplicateOf, _name.Text, _text.Text, CheckedMods(), _key.SelectedKey) : null;
+
+    public void RestoreEditorState(EditorSnapshot state)
+    {
+        if (state.Editing != null) OpenEditor(state.Editing);
+        else if (state.DuplicateOf != null) OpenEditor(state.DuplicateOf, asCopy: true);
+        else OpenEditor(null);
+        _name.Text = state.Name;
+        _text.Text = state.Text;
+        _ctrl.Checked = state.Mods.HasFlag(Mod.Ctrl);
+        _alt.Checked = state.Mods.HasFlag(Mod.Alt);
+        _shift.Checked = state.Mods.HasFlag(Mod.Shift);
+        _win.Checked = state.Mods.HasFlag(Mod.Win);
+        _key.SelectedKey = state.Key;
+        _name.SelectionStart = _name.TextLength;
+    }
+
+    Mod CheckedMods()
+    {
+        var mods = Mod.None;
+        if (_ctrl.Checked) mods |= Mod.Ctrl;
+        if (_alt.Checked) mods |= Mod.Alt;
+        if (_shift.Checked) mods |= Mod.Shift;
+        if (_win.Checked) mods |= Mod.Win;
+        return mods;
     }
 
     void CloseEditor(Template? select = null)
@@ -505,14 +503,10 @@ internal sealed class MainForm : Form
     {
         if (string.IsNullOrWhiteSpace(_name.Text)) { Warn("Give the template a name.", _name); return; }
         if (string.IsNullOrEmpty(_text.Text)) { Warn("Type the text this template should paste.", _text); return; }
-        if (_key.SelectedItem is not KeyItem key) { Warn("Choose the key for the hotkey.", _key); return; }
+        if (_key.SelectedKey is not { } key) { Warn("Choose the key for the hotkey.", _key); return; }
 
-        var mods = Mod.None;
-        if (_ctrl.Checked) mods |= Mod.Ctrl;
-        if (_alt.Checked) mods |= Mod.Alt;
-        if (_shift.Checked) mods |= Mod.Shift;
-        if (_win.Checked) mods |= Mod.Win;
-        if (mods == Mod.None && !KeyChoices.IsFunctionKey(key.Key))
+        var mods = CheckedMods();
+        if (mods == Mod.None && !KeyChoices.IsFunctionKey(key))
         {
             Warn("Tick at least one of Ctrl, Alt, Shift or Win.\nOnly the F-keys can be used alone.", _ctrl);
             return;
@@ -522,7 +516,7 @@ internal sealed class MainForm : Form
         target.Label = _name.Text.Trim();
         target.Text = _text.Text;
         target.Modifiers = mods;
-        target.Key = key.Key;
+        target.Key = key;
         if (_editing == null)
         {
             // A duplicate goes right after its original, so they sit together in the pick list.
@@ -555,10 +549,6 @@ internal sealed class MainForm : Form
         RefreshList(select);
     }
 
-    sealed record KeyItem(Keys Key)
-    {
-        public override string ToString() => KeyChoices.Name(Key);
-    }
 }
 
 /// <summary>The template table: soft header, tall rows, rounded highlight on the selected row.</summary>
