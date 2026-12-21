@@ -27,7 +27,7 @@ internal sealed class TrayApp : ApplicationContext
             Startup.SetEnabled(!Startup.IsEnabled);
             _main?.SyncStartupCheckbox();
         });
-        var menu = new ContextMenuStrip();
+        var menu = new ContextMenuStrip { Renderer = new WarmMenuRenderer() };
         menu.Items.Add(new ToolStripMenuItem("Open Templator", null, (_, _) => ShowMain()) { Font = new Font(menu.Font, FontStyle.Bold) });
         menu.Items.Add(_pauseItem);
         menu.Items.Add(_startupItem);

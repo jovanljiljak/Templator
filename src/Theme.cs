@@ -347,3 +347,35 @@ internal sealed class ThemedCheckBox : CheckBox
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
     }
 }
+
+/// <summary>Menu colors that match the warm theme (row menu and tray menu).</summary>
+internal sealed class WarmMenuRenderer : ToolStripProfessionalRenderer
+{
+    public WarmMenuRenderer() : base(new Colors()) => RoundedEdges = true;
+
+    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+    {
+        if (!e.Item.Selected || !e.Item.Enabled) return;
+        var r = new RectangleF(4, 1, e.Item.Width - 8, e.Item.Height - 2);
+        Theme.FillRound(e.Graphics, Theme.AccentLight, r, 6);
+    }
+
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+    {
+        if (e.Item.ForeColor != Theme.Danger) e.TextColor = e.Item.Enabled ? Theme.Text : Theme.Muted;
+        base.OnRenderItemText(e);
+    }
+
+    sealed class Colors : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => Theme.Surface;
+        public override Color MenuBorder => Theme.Border;
+        public override Color MenuItemBorder => Color.Transparent;
+        public override Color MenuItemSelected => Theme.AccentLight;
+        public override Color ImageMarginGradientBegin => Theme.Surface;
+        public override Color ImageMarginGradientMiddle => Theme.Surface;
+        public override Color ImageMarginGradientEnd => Theme.Surface;
+        public override Color SeparatorDark => Theme.Border;
+        public override Color SeparatorLight => Theme.Surface;
+    }
+}

@@ -187,6 +187,17 @@ internal sealed class MainForm : Form
         {
             if (e.KeyCode == Keys.Delete) DeleteTemplate();
             if (e.KeyCode == Keys.Enter && Selected is { } t) OpenEditor(t);
+            if (e.KeyCode == Keys.F2) RenameSelected();
+            if (e.KeyCode == Keys.C && e.Control) CopySelectedText();
+        };
+        _list.AfterLabelEdit += OnRenamed;
+        _list.ContextMenuStrip = BuildRowMenu();
+        _list.MouseDown += (_, e) =>
+        {
+            // Right-click selects the row under the mouse before the menu opens.
+            if (e.Button != MouseButtons.Right) return;
+            var hit = _list.HitTest(e.Location).Item;
+            if (hit != null) { _list.SelectedItems.Clear(); hit.Selected = true; hit.Focused = true; }
         };
 
         _up.FitToText(42);
@@ -366,6 +377,62 @@ internal sealed class MainForm : Form
         _edit.Enabled = _delete.Enabled = _up.Enabled = _down.Enabled = has;
     }
 
+    ContextMenuStrip BuildRowMenu()
+    {
+        var menu = new ContextMenuStrip { Renderer = new WarmMenuRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
+        var edit = new ToolStripMenuItem("Edit", null, (_, _) => { if (Selected is { } t) OpenEditor(t); }) { ShortcutKeyDisplayString = "Enter" };
+        var rename = new ToolStripMenuItem("Rename", null, (_, _) => RenameSelected()) { ShortcutKeyDisplayString = "F2" };
+        var copy = new ToolStripMenuItem("Copy text", null, (_, _) => CopySelectedText()) { ShortcutKeyDisplayString = "Ctrl+C" };
+        var duplicate = new ToolStripMenuItem("Duplicate", null, (_, _) => DuplicateSelected());
+        var delete = new ToolStripMenuItem("Delete", null, (_, _) => DeleteTemplate()) { ShortcutKeyDisplayString = "Del", ForeColor = Theme.Danger };
+        menu.Items.AddRange(new ToolStripItem[] { edit, rename, copy, duplicate, new ToolStripSeparator(), delete });
+        menu.Opening += (_, e) => { if (Selected == null) e.Cancel = true; };
+        return menu;
+    }
+
+    void RenameSelected()
+    {
+        if (_list.SelectedItems.Count != 1) return;
+        _list.SelectedItems[0].BeginEdit();
+    }
+
+    void OnRenamed(object? sender, LabelEditEventArgs e)
+    {
+        // Let the list finish its own edit first; then save and rebuild it.
+        e.CancelEdit = true;
+        if (e.Label is null || _list.Items[e.Item].Tag is not Template t) return;
+        var name = e.Label.Trim();
+        if (name.Length == 0 || name == t.Label) return;
+        BeginInvoke(() =>
+        {
+            t.Label = name;
+            Commit(t);
+        });
+    }
+
+    void CopySelectedText()
+    {
+        if (Selected is not { } t || string.IsNullOrEmpty(t.Text)) return;
+        try
+        {
+            Clipboard.SetText(t.Text, TextDataFormat.UnicodeText);
+            _status.ForeColor = Theme.Muted;
+            _status.Text = $"Copied the text of \"{t.DisplayName}\".";
+        }
+        catch (ExternalException)
+        {
+            System.Media.SystemSounds.Beep.Play();
+        }
+    }
+
+    void DuplicateSelected()
+    {
+        if (Selected is not { } t) return;
+        var copy = new Template { Label = t.Label + " (copy)", Text = t.Text, Modifiers = t.Modifiers, Key = t.Key };
+        _store.Templates.Insert(_store.Templates.IndexOf(t) + 1, copy);
+        Commit(copy);
+    }
+
     void DeleteTemplate()
     {
         if (Selected is not { } t) return;
@@ -494,6 +561,7 @@ internal sealed class TemplateList : ListView
         ShowItemToolTips = true;
         HeaderStyle = ColumnHeaderStyle.Nonclickable;
         OwnerDraw = true;
+        LabelEdit = true;
         DoubleBuffered = true;
         BackColor = Theme.Surface;
         ForeColor = Theme.Text;
