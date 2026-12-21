@@ -588,6 +588,9 @@ internal sealed class TemplateList : ListView
         using (var back = new SolidBrush(Theme.Surface)) e.Graphics.FillRectangle(back, e.Bounds);
         using (var line = new Pen(Theme.Border))
             e.Graphics.DrawLine(line, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+        if (e.ColumnIndex < 2)
+            using (var divider = new Pen(Theme.Border))
+                e.Graphics.DrawLine(divider, e.Bounds.Right - 1, e.Bounds.Top, e.Bounds.Right - 1, e.Bounds.Bottom);
         var r = new Rectangle(e.Bounds.X + 10, e.Bounds.Y, e.Bounds.Width - 10, e.Bounds.Height);
         using var font = Theme.UiSemibold(9f);
         TextRenderer.DrawText(e.Graphics, e.Header?.Text, font, r, Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
@@ -628,6 +631,42 @@ internal sealed class TemplateList : ListView
         TextRenderer.DrawText(g, e.SubItem.Text, font, r, color,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         owned?.Dispose();
+    }
+
+    // After Windows paints the list, clear the empty area below the rows and draw the column
+    // dividers from top to bottom, so the lines look the same with or without templates.
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg != 0x000F || Columns.Count < 3) return; // WM_PAINT
+        using var g = CreateGraphics();
+        int top = HeaderHeight();
+        int rowsBottom = Items.Count > 0 ? Items[Items.Count - 1].Bounds.Bottom : top;
+        if (rowsBottom < ClientSize.Height)
+            using (var back = new SolidBrush(Theme.Surface))
+                g.FillRectangle(back, 0, rowsBottom, ClientSize.Width, ClientSize.Height - rowsBottom);
+        using var pen = new Pen(Theme.Border);
+        int x = 0;
+        for (int i = 0; i < 2; i++)
+        {
+            x += Columns[i].Width;
+            g.DrawLine(pen, x - 1, top, x - 1, ClientSize.Height);
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct RECT { public int Left, Top, Right, Bottom; }
+
+    int HeaderHeight()
+    {
+        var header = SendMessage(Handle, 0x101F, IntPtr.Zero, IntPtr.Zero); // LVM_GETHEADER
+        return header != IntPtr.Zero && GetWindowRect(header, out var r) ? r.Bottom - r.Top : 0;
     }
 
     // Repaint whole rows when the selection changes so the highlight never goes stale.

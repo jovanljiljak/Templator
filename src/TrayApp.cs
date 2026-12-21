@@ -11,39 +11,20 @@ internal sealed class TrayApp : ApplicationContext
     readonly HotkeyManager _hotkeys = new();
     readonly NotifyIcon _tray;
     readonly Icon _icon = AppIcon.Create();
-    readonly ToolStripMenuItem _pauseItem, _startupItem, _darkItem;
     MainForm? _main;
     PickerForm? _picker;
     HashSet<HotkeyCombo> _failed = new();
-    bool _paused, _toldAboutTray;
+    bool _toldAboutTray;
 
     public TrayApp(bool startHidden)
     {
         var loadError = _store.Load();
         Theme.Apply(_store.DarkTheme);
 
-        _pauseItem = new ToolStripMenuItem("Pause hotkeys", null, (_, _) => { _paused = !_paused; ApplyHotkeys(); });
-        _darkItem = new ToolStripMenuItem("Dark theme", null, (_, _) => ToggleTheme());
-        _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) =>
-        {
-            Startup.SetEnabled(!Startup.IsEnabled);
-            _main?.SyncStartupCheckbox();
-        });
-        var menu = new ContextMenuStrip();
+        // Right-click on the tray icon: just Exit, in the app's style. Left-click opens the window.
+        var menu = new ContextMenuStrip { MinimumSize = new Size(170, 0) };
+        menu.Items.Add(new ToolStripMenuItem("Exit Templator", null, (_, _) => Exit()));
         WarmMenuRenderer.Style(menu);
-        menu.Items.Add(new ToolStripMenuItem("Open Templator", null, (_, _) => ShowMain()) { Font = new Font(menu.Font, FontStyle.Bold) });
-        menu.Items.Add(_pauseItem);
-        menu.Items.Add(_startupItem);
-        menu.Items.Add(_darkItem);
-        menu.Items.Add("Open templates folder", null, (_, _) => OpenDataFolder());
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit", null, (_, _) => Exit());
-        menu.Opening += (_, _) =>
-        {
-            _pauseItem.Checked = _paused;
-            _startupItem.Checked = Startup.IsEnabled;
-            _darkItem.Checked = Theme.IsDark;
-        };
 
         _tray = new NotifyIcon { Icon = _icon, Text = "Templator", ContextMenuStrip = menu, Visible = true };
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowMain(); };
@@ -59,17 +40,8 @@ internal sealed class TrayApp : ApplicationContext
 
     void ApplyHotkeys()
     {
-        if (_paused)
-        {
-            _hotkeys.UnregisterAll();
-            _failed = new();
-        }
-        else
-        {
-            _failed = _hotkeys.RegisterAll(_store.Templates.Select(t => t.Combo));
-        }
-        _tray.Text = _paused ? "Templator (paused)" : "Templator";
-        _main?.SetHotkeyStatus(_failed, _paused);
+        _failed = _hotkeys.RegisterAll(_store.Templates.Select(t => t.Combo));
+        _main?.SetHotkeyStatus(_failed, paused: false);
     }
 
     void OnHotkey(HotkeyCombo combo)
@@ -107,7 +79,7 @@ internal sealed class TrayApp : ApplicationContext
         if (_main == null || _main.IsDisposed)
         {
             _main = new MainForm(_store, _icon, ApplyHotkeys, ToggleTheme);
-            _main.SetHotkeyStatus(_failed, _paused);
+            _main.SetHotkeyStatus(_failed, paused: false);
             _main.FormClosing += (sender, e) =>
             {
                 if (e.CloseReason != CloseReason.UserClosing) return;
@@ -149,13 +121,6 @@ internal sealed class TrayApp : ApplicationContext
                 if (editor != null) _main.RestoreEditorState(editor);
             }
         }
-    }
-
-    void OpenDataFolder()
-    {
-        var dir = Path.GetDirectoryName(_store.FilePath)!;
-        Directory.CreateDirectory(dir);
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
     }
 
     void Exit()

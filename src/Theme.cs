@@ -419,15 +419,21 @@ internal sealed class WarmMenuRenderer : ToolStripProfessionalRenderer
         menu.ShowImageMargin = false;
         menu.Padding = new Padding(4, 6, 4, 6);
         menu.DropShadowEnabled = false; // the square system shadow would show behind the round corners
-        void Round()
+        // Row padding is set before the menu measures itself, and the rounded shape after it has
+        // its final size. (Setting the padding after opening left the bottom rows cut off.)
+        menu.Opening += (_, _) =>
         {
             foreach (ToolStripItem item in menu.Items)
                 if (item is ToolStripMenuItem) item.Padding = new Padding(6, 5, 18, 5);
+        };
+        void Round()
+        {
             using var path = Theme.Round(new RectangleF(0, 0, menu.Width + 1, menu.Height + 1), 10);
             menu.Region = new Region(path);
+            menu.Invalidate();
         }
         menu.Opened += (_, _) => Round();
-        menu.SizeChanged += (_, _) => Round();
+        menu.SizeChanged += (_, _) => { if (menu.Visible) Round(); };
     }
 
     protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)

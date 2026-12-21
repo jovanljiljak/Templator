@@ -11,9 +11,9 @@ Store text templates and paste them anywhere with a hotkey. A Windows tray app m
 4. Put your cursor in any app and press the hotkey.
    - One template on that hotkey: it is pasted right away.
    - Several templates on it: a small list opens at the cursor. Click one, or press 1-9 or Enter. Esc cancels.
-5. Closing the window keeps Templator running in the tray. Right-click the tray icon to pause hotkeys, turn on **Start with Windows**, open the templates folder, or exit.
+5. Closing the window keeps Templator running in the tray. Click the tray icon to open the window, or right-click it to exit. **Start with Windows** is at the bottom of the window.
 
-Switch between the light and dark theme with the moon/sun button in the title bar or **Dark theme** in the tray menu. Your choice is remembered.
+Switch between the light and dark theme with the moon/sun button in the title bar. Your choice is remembered.
 
 Templates are saved to `%APPDATA%\Templator\templates.json` after every change.
 
