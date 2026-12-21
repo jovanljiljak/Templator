@@ -5,8 +5,8 @@ Store text templates and paste them anywhere with a hotkey. A Windows tray app m
 ## Use it
 
 1. Run `Templator.exe`. No install is needed. Windows SmartScreen may warn because the file isn't signed: choose **More info**, then **Run anyway**.
-2. Type the template text and an optional menu text, tick the modifiers (Ctrl, Alt, Shift, Win), pick a key, and click **Add**.
-3. To change a template, select it, edit the fields, and click **Replace**. **Delete** (or the Del key) removes it.
+2. Click **Create new template**. A new tab opens: type the template name and text, tick the modifiers (Ctrl, Alt, Shift, Win), pick a key, and click **Create**. The tab closes and you're back on the list.
+3. To change a template, double-click it (or select it and click **Edit**), change it, and click **Save**. **Delete** (or the Del key) removes it. The arrow buttons set the order in the pick list.
 4. Put your cursor in any app and press the hotkey.
    - One template on that hotkey: it is pasted right away.
    - Several templates on it: a small list opens at the cursor. Click one, or press 1-9 or Enter. Esc cancels.

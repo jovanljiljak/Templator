@@ -1,37 +1,65 @@
 namespace Templator;
 
-/// <summary>The window for adding, editing and deleting templates.</summary>
+/// <summary>
+/// The main window. The Templates tab lists every template; "Create new template" (or Edit)
+/// opens a second tab with the template's name, text and hotkey.
+/// </summary>
 internal sealed class MainForm : Form
 {
+    static readonly Color Accent = Color.FromArgb(37, 99, 235);
+    static readonly Color AccentDark = Color.FromArgb(29, 78, 216);
+    static readonly Color Surface = Color.White;
+    static readonly Color Background = Color.FromArgb(243, 245, 249);
+    static readonly Color Border = Color.FromArgb(214, 220, 230);
+    static readonly Color Muted = Color.FromArgb(100, 110, 125);
+    static readonly Color Danger = Color.FromArgb(200, 40, 40);
+
     readonly TemplateStore _store;
     readonly Action _templatesChanged;
     HashSet<HotkeyCombo> _failed = new();
-    bool _paused;
+    bool _paused, _closingEditor;
 
+    readonly TabControl _tabs = new()
+    {
+        Dock = DockStyle.Fill, DrawMode = TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed,
+        ItemSize = new Size(170, 34),
+    };
+    readonly TabPage _listTab = new("Templates") { BackColor = Background, Padding = new Padding(16) };
+    readonly TabPage _editTab = new("New template") { BackColor = Background, Padding = new Padding(16) };
+
+    // Templates tab
     readonly ListView _list = new()
     {
         Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false,
-        HideSelection = false, GridLines = true, ShowItemToolTips = true,
+        HideSelection = false, BorderStyle = BorderStyle.None, ShowItemToolTips = true,
+        HeaderStyle = ColumnHeaderStyle.Nonclickable,
     };
+    readonly Button _create = new() { Text = "+  Create new template" };
+    readonly Button _edit = new() { Text = "Edit" };
+    readonly Button _delete = new() { Text = "Delete" };
+    readonly Button _up = new() { Text = "↑" };
+    readonly Button _down = new() { Text = "↓" };
+    readonly CheckBox _startup = new() { Text = "Start with Windows", AutoSize = true, ForeColor = Muted };
+    readonly Label _status = new() { AutoSize = true, ForeColor = Muted, Padding = new Padding(0, 4, 0, 0) };
+
+    // Create / edit tab
+    readonly Label _editTitle = new() { AutoSize = true, Font = new Font("Segoe UI Semibold", 14f), Margin = new Padding(0, 0, 0, 8) };
+    readonly TextBox _name = new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle };
     readonly TextBox _text = new()
     {
         Dock = DockStyle.Fill, Multiline = true, AcceptsReturn = true, AcceptsTab = true,
-        ScrollBars = ScrollBars.Vertical, Height = 130, MaxLength = 0,
+        ScrollBars = ScrollBars.Vertical, MaxLength = 0, BorderStyle = BorderStyle.FixedSingle,
     };
-    readonly TextBox _label = new() { Dock = DockStyle.Fill };
     readonly CheckBox _ctrl = new() { Text = "Ctrl", AutoSize = true };
     readonly CheckBox _alt = new() { Text = "Alt", AutoSize = true };
     readonly CheckBox _shift = new() { Text = "Shift", AutoSize = true };
     readonly CheckBox _win = new() { Text = "Win", AutoSize = true };
-    readonly ComboBox _key = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
-    readonly Button _new = new() { Text = "New", AutoSize = true };
-    readonly Button _add = new() { Text = "Add", AutoSize = true };
-    readonly Button _replace = new() { Text = "Replace", AutoSize = true };
-    readonly Button _delete = new() { Text = "Delete", AutoSize = true };
-    readonly Button _up = new() { Text = "Move up", AutoSize = true };
-    readonly Button _down = new() { Text = "Move down", AutoSize = true };
-    readonly CheckBox _startup = new() { Text = "Start with Windows", AutoSize = true };
-    readonly Label _status = new() { AutoSize = true, Padding = new Padding(12, 4, 0, 0) };
+    readonly ComboBox _key = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110, FlatStyle = FlatStyle.Flat };
+    readonly Button _save = new() { Text = "Create" };
+    readonly Button _cancel = new() { Text = "Cancel" };
+
+    /// <summary>The template being edited, or null when creating a new one.</summary>
+    Template? _editing;
 
     public MainForm(TemplateStore store, Icon icon, Action templatesChanged)
     {
@@ -40,58 +68,212 @@ internal sealed class MainForm : Form
         Text = "Templator";
         Icon = icon;
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(620, 520);
-        Size = new Size(820, 640);
-        Font = SystemFonts.MessageBoxFont ?? Font;
+        MinimumSize = new Size(680, 520);
+        Size = new Size(860, 620);
+        Font = new Font("Segoe UI", 10f);
+        BackColor = Background;
 
-        _list.Columns.Add("Hotkey", 130);
-        _list.Columns.Add("Menu text", 180);
-        _list.Columns.Add("Template text", 440);
-        _list.SelectedIndexChanged += (_, _) => LoadSelection();
+        BuildListTab();
+        BuildEditTab();
 
-        foreach (var k in KeyChoices.All) _key.Items.Add(new KeyItem(k));
+        _tabs.DrawItem += DrawTab;
+        _tabs.TabPages.Add(_listTab);
+        _tabs.Selecting += (_, e) =>
+        {
+            // Clicking back to the Templates tab while editing works like Cancel.
+            if (!_closingEditor && e.TabPage == _listTab && _tabs.TabPages.Contains(_editTab))
+                BeginInvoke(() => CloseEditor());
+        };
 
-        var hotkeyRow = Flow(_ctrl, _alt, _shift, _win, new Label { Text = "+", AutoSize = true, Padding = new Padding(0, 4, 4, 0) }, _key);
-        var buttonRow = Flow(_new, _add, _replace, _delete, new Label { Width = 24 }, _up, _down);
+        var header = new Panel { Dock = DockStyle.Top, Height = 66, BackColor = Surface };
+        header.Controls.Add(new Label
+        {
+            Text = "Paste saved text anywhere with a hotkey.", AutoSize = true, ForeColor = Muted,
+            Location = new Point(20, 38),
+        });
+        header.Controls.Add(new Label
+        {
+            Text = "Templator", AutoSize = true, Font = new Font("Segoe UI Semibold", 15f),
+            Location = new Point(18, 8),
+        });
 
-        var editor = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
-        editor.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        editor.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        AddRow(editor, "Template text", _text);
-        AddRow(editor, "Menu text", _label);
-        AddRow(editor, "Hotkey", hotkeyRow);
-        AddRow(editor, "", buttonRow);
+        Controls.Add(_tabs);
+        Controls.Add(header);
 
-        var footer = Flow(_startup, _status);
+        RefreshList();
+    }
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(10) };
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.Controls.Add(_list, 0, 0);
-        root.Controls.Add(editor, 0, 1);
-        root.Controls.Add(footer, 0, 2);
-        Controls.Add(root);
+    // ---------- layout ----------
 
-        var tips = new ToolTip();
-        tips.SetToolTip(_label, "Shown in the pop-up list when several templates share the same hotkey.");
-        tips.SetToolTip(_replace, "Save your changes over the selected template.");
-        tips.SetToolTip(_up, "Order of templates in the pop-up list.");
+    void BuildListTab()
+    {
+        _list.Columns.Add("Template name", 220);
+        _list.Columns.Add("Hotkey", 160);
+        _list.Columns.Add("Text", 400);
+        _list.SmallImageList = new ImageList { ImageSize = new Size(1, 30) }; // taller rows
+        _list.SelectedIndexChanged += (_, _) => UpdateButtons();
+        _list.DoubleClick += (_, _) => { if (Selected is { } t) OpenEditor(t); };
+        _list.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Delete) DeleteTemplate();
+            if (e.KeyCode == Keys.Enter && Selected is { } t) OpenEditor(t);
+        };
+        _list.Resize += (_, _) => FitLastColumn();
 
-        _new.Click += (_, _) => ClearEditor();
-        _add.Click += (_, _) => AddTemplate();
-        _replace.Click += (_, _) => ReplaceTemplate();
+        StylePrimary(_create);
+        StyleSecondary(_edit);
+        StyleSecondary(_delete);
+        StyleSecondary(_up);
+        StyleSecondary(_down);
+        _delete.ForeColor = Danger;
+
+        _create.Click += (_, _) => OpenEditor(null);
+        _edit.Click += (_, _) => { if (Selected is { } t) OpenEditor(t); };
         _delete.Click += (_, _) => DeleteTemplate();
         _up.Click += (_, _) => MoveSelected(-1);
         _down.Click += (_, _) => MoveSelected(+1);
-        _list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Delete) DeleteTemplate(); };
+
+        var tips = new ToolTip();
+        tips.SetToolTip(_up, "Move up (order in the pick list)");
+        tips.SetToolTip(_down, "Move down (order in the pick list)");
+
+        var toolbar = Flow(_create, _edit, _delete, Spacer(16), _up, _down);
+        toolbar.Margin = new Padding(0, 0, 0, 12);
 
         _startup.Checked = Startup.IsEnabled;
         _startup.CheckedChanged += (_, _) => Startup.SetEnabled(_startup.Checked);
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.Controls.Add(_status, 0, 0);
+        footer.Controls.Add(_startup, 1, 0);
 
-        RefreshList();
-        ClearEditor();
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.Controls.Add(toolbar, 0, 0);
+        root.Controls.Add(Card(_list), 0, 1);
+        root.Controls.Add(footer, 0, 2);
+        _listTab.Controls.Add(root);
     }
+
+    void BuildEditTab()
+    {
+        foreach (var k in KeyChoices.All) _key.Items.Add(new KeyItem(k));
+        StylePrimary(_save);
+        StyleSecondary(_cancel);
+        _save.Click += (_, _) => SaveEditor();
+        _cancel.Click += (_, _) => CloseEditor();
+
+        var hotkeyRow = Flow(_ctrl, _alt, _shift, _win,
+            new Label { Text = "+", AutoSize = true, Padding = new Padding(2, 5, 0, 0) }, _key);
+        var hint = new Label
+        {
+            Text = "Templates that share a hotkey show up in a small pick list when you press it.",
+            AutoSize = true, ForeColor = Muted, Margin = new Padding(0, 4, 0, 0),
+        };
+        var buttons = Flow(_save, _cancel);
+        buttons.Margin = new Padding(0, 18, 0, 0);
+
+        var form = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Surface, Padding = new Padding(20) };
+        void Row(Control c, SizeType size = SizeType.AutoSize)
+        {
+            form.RowStyles.Add(size == SizeType.Percent ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.AutoSize));
+            form.Controls.Add(c, 0, form.RowCount++);
+        }
+        Row(_editTitle);
+        Row(Caption("Template name"));
+        Row(_name);
+        Row(Caption("Template text"));
+        Row(_text, SizeType.Percent);
+        Row(Caption("Hotkey"));
+        Row(hotkeyRow);
+        Row(hint);
+        Row(buttons);
+
+        var border = new Panel { Dock = DockStyle.Fill, BackColor = Border, Padding = new Padding(1) };
+        border.Controls.Add(form);
+        _editTab.Controls.Add(border);
+    }
+
+    static Label Caption(string text) => new()
+    {
+        Text = text, AutoSize = true, Font = new Font("Segoe UI Semibold", 10f), Margin = new Padding(0, 12, 0, 4),
+    };
+
+    static Control Spacer(int width) => new Panel { Width = width, Height = 1 };
+
+    static FlowLayoutPanel Flow(params Control[] controls)
+    {
+        var p = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill, Margin = new Padding(0) };
+        foreach (var c in controls) c.Margin = new Padding(0, 0, 8, 0);
+        p.Controls.AddRange(controls);
+        return p;
+    }
+
+    /// <summary>A white panel with a thin border around one control.</summary>
+    static Panel Card(Control content)
+    {
+        var inner = new Panel { Dock = DockStyle.Fill, BackColor = Surface, Padding = new Padding(4) };
+        inner.Controls.Add(content);
+        var outer = new Panel { Dock = DockStyle.Fill, BackColor = Border, Padding = new Padding(1), Margin = new Padding(0) };
+        outer.Controls.Add(inner);
+        return outer;
+    }
+
+    static void StylePrimary(Button b)
+    {
+        b.FlatStyle = FlatStyle.Flat;
+        b.FlatAppearance.BorderSize = 0;
+        b.FlatAppearance.MouseOverBackColor = AccentDark;
+        b.FlatAppearance.MouseDownBackColor = AccentDark;
+        b.BackColor = Accent;
+        b.ForeColor = Color.White;
+        b.Font = new Font("Segoe UI Semibold", 10f);
+        b.AutoSize = true;
+        b.Padding = new Padding(14, 5, 14, 5);
+        b.Cursor = Cursors.Hand;
+        b.UseVisualStyleBackColor = false;
+    }
+
+    static void StyleSecondary(Button b)
+    {
+        b.FlatStyle = FlatStyle.Flat;
+        b.FlatAppearance.BorderColor = Border;
+        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(235, 240, 250);
+        b.BackColor = Surface;
+        b.AutoSize = true;
+        b.Padding = new Padding(10, 5, 10, 5);
+        b.Cursor = Cursors.Hand;
+        b.UseVisualStyleBackColor = false;
+    }
+
+    void DrawTab(object? sender, DrawItemEventArgs e)
+    {
+        var page = _tabs.TabPages[e.Index];
+        bool selected = e.Index == _tabs.SelectedIndex;
+        var r = _tabs.GetTabRect(e.Index);
+        using var back = new SolidBrush(selected ? Background : Color.FromArgb(228, 232, 240));
+        e.Graphics.FillRectangle(back, r);
+        if (selected)
+        {
+            using var bar = new SolidBrush(Accent);
+            e.Graphics.FillRectangle(bar, r.X, r.Bottom - 3, r.Width, 3);
+        }
+        using var font = new Font("Segoe UI", 10f, selected ? FontStyle.Bold : FontStyle.Regular);
+        TextRenderer.DrawText(e.Graphics, page.Text, font, r, selected ? Color.Black : Muted,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    }
+
+    void FitLastColumn()
+    {
+        if (_list.Columns.Count < 3) return;
+        int used = _list.Columns[0].Width + _list.Columns[1].Width;
+        _list.Columns[2].Width = Math.Max(120, _list.ClientSize.Width - used - 4);
+    }
+
+    // ---------- called by TrayApp ----------
 
     public void SyncStartupCheckbox() => _startup.Checked = Startup.IsEnabled;
 
@@ -103,128 +285,59 @@ internal sealed class MainForm : Form
         RefreshList();
     }
 
-    static FlowLayoutPanel Flow(params Control[] controls)
-    {
-        var p = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill, Margin = new Padding(0) };
-        p.Controls.AddRange(controls);
-        return p;
-    }
-
-    static void AddRow(TableLayoutPanel t, string caption, Control field)
-    {
-        int row = t.RowCount++;
-        t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        t.Controls.Add(new Label { Text = caption, AutoSize = true, Padding = new Padding(0, 6, 8, 0) }, 0, row);
-        t.Controls.Add(field, 1, row);
-    }
+    // ---------- templates tab ----------
 
     Template? Selected =>
         _list.SelectedIndices.Count == 1 ? _store.Templates[_list.SelectedIndices[0]] : null;
 
-    void RefreshList(int? select = null)
+    void RefreshList(Template? select = null)
     {
-        int keep = select ?? (_list.SelectedIndices.Count == 1 ? _list.SelectedIndices[0] : -1);
+        select ??= Selected;
         _list.BeginUpdate();
         _list.Items.Clear();
         foreach (var t in _store.Templates)
         {
             var preview = t.Text.Replace("\r\n", " ⏎ ").Replace("\n", " ⏎ ");
-            var item = new ListViewItem(new[] { t.Combo.ToString(), t.Label, preview });
+            var item = new ListViewItem(new[] { t.DisplayName, t.Combo.ToString(), preview }) { UseItemStyleForSubItems = false };
+            item.SubItems[0].Font = new Font(_list.Font, FontStyle.Bold);
+            item.SubItems[1].ForeColor = Accent;
+            item.SubItems[2].ForeColor = Muted;
             if (_failed.Contains(t.Combo))
             {
-                item.ForeColor = Color.Firebrick;
-                item.ToolTipText = "This hotkey is already used by Windows or another app.";
+                item.SubItems[1].ForeColor = Danger;
+                item.SubItems[1].Text += "  (in use)";
+                item.ToolTipText = "This hotkey is already used by Windows or another app. Edit the template and pick another key.";
             }
             _list.Items.Add(item);
-        }
-        if (keep >= 0 && keep < _list.Items.Count)
-        {
-            _list.Items[keep].Selected = true;
-            _list.Items[keep].EnsureVisible();
+            if (t == select)
+            {
+                item.Selected = true;
+                item.EnsureVisible();
+            }
         }
         _list.EndUpdate();
+        FitLastColumn();
+        UpdateButtons();
 
         int shared = _store.Templates.GroupBy(t => t.Combo).Count(g => g.Count() > 1);
-        _status.ForeColor = SystemColors.ControlText;
+        _status.ForeColor = Muted;
         if (_paused)
-            _status.Text = "Hotkeys are paused (tray menu).";
+            _status.Text = "Hotkeys are paused. Right-click the tray icon to resume.";
         else if (_failed.Count > 0)
         {
-            _status.ForeColor = Color.Firebrick;
-            _status.Text = "Not available, already in use: " + string.Join(", ", _failed) + ". Pick another key.";
+            _status.ForeColor = Danger;
+            _status.Text = "Already in use elsewhere: " + string.Join(", ", _failed) + ". Pick another key.";
         }
+        else if (_store.Templates.Count == 0)
+            _status.Text = "No templates yet. Click \"Create new template\" to add one.";
         else
-            _status.Text = $"{_store.Templates.Count} templates" + (shared > 0 ? $", {shared} hotkeys show a pick list" : "") + ".";
+            _status.Text = $"{_store.Templates.Count} templates" + (shared > 0 ? $" · {shared} hotkeys open a pick list" : "");
     }
 
-    void LoadSelection()
+    void UpdateButtons()
     {
-        var t = Selected;
-        bool has = t != null;
-        _replace.Enabled = _delete.Enabled = _up.Enabled = _down.Enabled = has;
-        if (t == null) return;
-        _text.Text = t.Text.Replace("\r\n", "\n").Replace("\n", "\r\n");
-        _label.Text = t.Label;
-        _ctrl.Checked = t.Modifiers.HasFlag(Mod.Ctrl);
-        _alt.Checked = t.Modifiers.HasFlag(Mod.Alt);
-        _shift.Checked = t.Modifiers.HasFlag(Mod.Shift);
-        _win.Checked = t.Modifiers.HasFlag(Mod.Win);
-        _key.SelectedIndex = KeyChoices.All.ToList().IndexOf(t.Key);
-    }
-
-    void ClearEditor()
-    {
-        _list.SelectedIndices.Clear();
-        _text.Clear();
-        _label.Clear();
-        _ctrl.Checked = true;
-        _alt.Checked = _shift.Checked = _win.Checked = false;
-        _key.SelectedIndex = -1;
-        _replace.Enabled = _delete.Enabled = _up.Enabled = _down.Enabled = false;
-        _text.Focus();
-    }
-
-    /// <summary>Builds a template from the editor, or explains what is missing.</summary>
-    Template? ReadEditor()
-    {
-        if (string.IsNullOrEmpty(_text.Text))
-            return Warn("Type the text this template should paste.", _text);
-        if (_key.SelectedItem is not KeyItem key)
-            return Warn("Choose the key for the hotkey.", _key);
-
-        var mods = Mod.None;
-        if (_ctrl.Checked) mods |= Mod.Ctrl;
-        if (_alt.Checked) mods |= Mod.Alt;
-        if (_shift.Checked) mods |= Mod.Shift;
-        if (_win.Checked) mods |= Mod.Win;
-
-        if (mods == Mod.None && !KeyChoices.IsFunctionKey(key.Key))
-            return Warn("Tick at least one of Ctrl, Alt, Shift or Win.\nOnly the F-keys can be used alone.", _ctrl);
-
-        return new Template { Text = _text.Text, Label = _label.Text.Trim(), Modifiers = mods, Key = key.Key };
-    }
-
-    Template? Warn(string message, Control focus)
-    {
-        MessageBox.Show(this, message, "Templator", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        focus.Focus();
-        return null;
-    }
-
-    void AddTemplate()
-    {
-        if (ReadEditor() is not { } t) return;
-        _store.Templates.Add(t);
-        Commit(_store.Templates.Count - 1);
-    }
-
-    void ReplaceTemplate()
-    {
-        if (_list.SelectedIndices.Count != 1) return;
-        if (ReadEditor() is not { } t) return;
-        int i = _list.SelectedIndices[0];
-        _store.Templates[i] = t;
-        Commit(i);
+        bool has = Selected != null;
+        _edit.Enabled = _delete.Enabled = _up.Enabled = _down.Enabled = has;
     }
 
     void DeleteTemplate()
@@ -235,19 +348,94 @@ internal sealed class MainForm : Form
         if (answer != DialogResult.Yes) return;
         _store.Templates.Remove(t);
         Commit(null);
-        ClearEditor();
     }
 
     void MoveSelected(int delta)
     {
-        if (_list.SelectedIndices.Count != 1) return;
-        int i = _list.SelectedIndices[0], j = i + delta;
+        if (Selected is not { } t) return;
+        int i = _store.Templates.IndexOf(t), j = i + delta;
         if (j < 0 || j >= _store.Templates.Count) return;
         (_store.Templates[i], _store.Templates[j]) = (_store.Templates[j], _store.Templates[i]);
-        Commit(j);
+        Commit(t);
     }
 
-    void Commit(int? select)
+    // ---------- create / edit tab ----------
+
+    void OpenEditor(Template? template)
+    {
+        _editing = template;
+        bool creating = template == null;
+        _editTab.Text = creating ? "New template" : "Edit template";
+        _editTitle.Text = creating ? "Create a new template" : "Edit template";
+        _save.Text = creating ? "Create" : "Save";
+
+        _name.Text = template?.Label ?? "";
+        _text.Text = (template?.Text ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n");
+        var mods = template?.Modifiers ?? (Mod.Ctrl | Mod.Shift);
+        _ctrl.Checked = mods.HasFlag(Mod.Ctrl);
+        _alt.Checked = mods.HasFlag(Mod.Alt);
+        _shift.Checked = mods.HasFlag(Mod.Shift);
+        _win.Checked = mods.HasFlag(Mod.Win);
+        _key.SelectedIndex = template == null ? -1 : KeyChoices.All.ToList().IndexOf(template.Key);
+
+        if (!_tabs.TabPages.Contains(_editTab)) _tabs.TabPages.Add(_editTab);
+        _tabs.Invalidate();
+        _tabs.SelectedTab = _editTab;
+        _name.Focus();
+    }
+
+    void CloseEditor(Template? select = null)
+    {
+        _closingEditor = true;
+        try
+        {
+            _editing = null;
+            _tabs.SelectedTab = _listTab;
+            if (_tabs.TabPages.Contains(_editTab)) _tabs.TabPages.Remove(_editTab);
+        }
+        finally
+        {
+            _closingEditor = false;
+        }
+        RefreshList(select);
+        _list.Focus();
+    }
+
+    void SaveEditor()
+    {
+        if (string.IsNullOrWhiteSpace(_name.Text)) { Warn("Give the template a name.", _name); return; }
+        if (string.IsNullOrEmpty(_text.Text)) { Warn("Type the text this template should paste.", _text); return; }
+        if (_key.SelectedItem is not KeyItem key) { Warn("Choose the key for the hotkey.", _key); return; }
+
+        var mods = Mod.None;
+        if (_ctrl.Checked) mods |= Mod.Ctrl;
+        if (_alt.Checked) mods |= Mod.Alt;
+        if (_shift.Checked) mods |= Mod.Shift;
+        if (_win.Checked) mods |= Mod.Win;
+        if (mods == Mod.None && !KeyChoices.IsFunctionKey(key.Key))
+        {
+            Warn("Tick at least one of Ctrl, Alt, Shift or Win.\nOnly the F-keys can be used alone.", _ctrl);
+            return;
+        }
+
+        var target = _editing ?? new Template();
+        target.Label = _name.Text.Trim();
+        target.Text = _text.Text;
+        target.Modifiers = mods;
+        target.Key = key.Key;
+        if (_editing == null) _store.Templates.Add(target);
+
+        Commit(target);
+        CloseEditor(target);
+    }
+
+    void Warn(string message, Control focus)
+    {
+        MessageBox.Show(this, message, "Templator", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        focus.Focus();
+    }
+
+    void Commit(Template? select)
     {
         try
         {
@@ -259,7 +447,6 @@ internal sealed class MainForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         _templatesChanged(); // re-registers hotkeys and calls SetHotkeyStatus
-        _list.SelectedIndices.Clear();
         RefreshList(select);
     }
 
